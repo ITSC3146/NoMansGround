@@ -22,6 +22,7 @@ public class NewGridSystem : MonoBehaviour
     public FlowField flowField;
     private Vector2Int hoveredCell;
     private bool hasValidHover;
+    public string PlacementStatus { get; private set; } = "Move over the battlefield to place a tower.";
 
     private void Start()
     {
@@ -42,24 +43,35 @@ public class NewGridSystem : MonoBehaviour
     Vector2Int WorldToCell(Vector3 p) =>
         new Vector2Int(Mathf.RoundToInt(p.x / gridSize), Mathf.RoundToInt(p.z / gridSize));
 
-    Vector3 CellToWorld(Vector2Int c) =>
+    public Vector3 CellToWorld(Vector2Int c) =>
         new Vector3(c.x * gridSize, 0f, c.y * gridSize);
+
+    public bool IsInBounds(Vector2Int cell) => grid != null && grid.InBounds(cell);
 
     void UpdateGhostPosition()
     {
         Ray ray = Camera.main.ScreenPointToRay(Mouse.current.position.ReadValue());
 
         hasValidHover = false;
-        if (!Physics.Raycast(ray, out RaycastHit hit, 1000f, groundMask)) return;
+        if (!Physics.Raycast(ray, out RaycastHit hit, 1000f, groundMask))
+        {
+            PlacementStatus = "Move over the battlefield to place a tower.";
+            return;
+        }
 
         Vector2Int cell = WorldToCell(hit.point);
-        if (!grid.InBounds(cell)) return;
+        if (!grid.InBounds(cell))
+        {
+            PlacementStatus = "Outside the battlefield grid.";
+            return;
+        }
 
         hoveredCell = cell;
         hasValidHover = true;
         ghostObject.transform.position = CellToWorld(cell);
 
         bool blocked = grid.IsBlocked(cell) || cell == spawnCell || cell == goalCell;
+        PlacementStatus = blocked ? "Red: occupied, spawn, or headquarters cell." : "White: valid tower placement.";
         SetGhostColor(blocked ? Color.red : new Color(1f, 1f, 1f, 0.5f));
     }
 
@@ -67,6 +79,11 @@ public class NewGridSystem : MonoBehaviour
     {
         Vector2Int cell = hoveredCell;
         if (grid.IsBlocked(cell) || cell == spawnCell || cell == goalCell) return;
+        if (GameManager.Instance == null || !GameManager.Instance.TrySpend(GameManager.Instance.SelectedTowerCost))
+        {
+            GameManager.Instance?.ShowHint("Not enough supplies.");
+            return;
+        }
 
         // Try it, and undo if it seals the path
         grid.SetCell(cell, CellType.Tower);
@@ -76,10 +93,14 @@ public class NewGridSystem : MonoBehaviour
         {
             grid.SetCell(cell, CellType.Empty);
             flowField.Rebuild(goalCell);
+            GameManager.Instance.Refund(GameManager.Instance.SelectedTowerCost);
+            GameManager.Instance.ShowHint("That placement would block every route.");
             return;
         }
 
-        Instantiate(objectToPlace, CellToWorld(cell), Quaternion.identity);
+        GameObject tower = Instantiate(objectToPlace, CellToWorld(cell), Quaternion.identity);
+        Tower placedTower = tower.AddComponent<Tower>();
+        placedTower.Configure(GameManager.Instance.SelectedTowerType);
     }
 
     void CreateGhostObject()
@@ -182,7 +203,7 @@ public class NewGridSystem : MonoBehaviour
 #if UNITY_EDITOR
                 if (showDistanceLabels)
                 {
-                    int dist = flowField.GetDistance(cell / 10);
+                    int dist = flowField.GetDistance(cell);
                     string label = cost > 1 ? $"{dist}\n(c:{cost})" : dist.ToString();
                     UnityEditor.Handles.Label(center + Vector3.up * 0.12f, label);
                 }
