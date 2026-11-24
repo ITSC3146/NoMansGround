@@ -1,7 +1,7 @@
 using System.Collections;
 using UnityEngine;
 
-public enum TowerType { Rifle, Sniper }
+public enum TowerType { Rifle, Sniper, Barricade }
 
 public class Tower : MonoBehaviour
 {

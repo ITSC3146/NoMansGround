@@ -7,12 +7,18 @@ public class GameManager : MonoBehaviour
     public static GameManager Instance { get; private set; }
 
     [Header("Economy")]
-    public int startingMoney = 100;
+    public int startingMoney = 150;
     public int towerCost = 25;
     public int sniperCost = 50;
+    public int barricadeCost = 10;
     public int Money { get; private set; }
     public TowerType SelectedTowerType { get; private set; } = TowerType.Rifle;
-    public int SelectedTowerCost => SelectedTowerType == TowerType.Sniper ? sniperCost : towerCost;
+    public int SelectedTowerCost => SelectedTowerType switch
+    {
+        TowerType.Sniper => sniperCost,
+        TowerType.Barricade => barricadeCost,
+        _ => towerCost
+    };
 
     [Header("Headquarters")]
     public int startingHeadquartersHealth = 10;
@@ -141,21 +147,23 @@ public class GameManager : MonoBehaviour
 
     private void OnGUI()
     {
-        GUI.Box(new Rect(12, 12, 370, 176), "NO MAN'S GROUND");
+        GUI.Box(new Rect(12, 12, 390, 200), "NO MAN'S GROUND");
         GUI.Label(new Rect(28, 42, 300, 22), $"HQ: {HeadquartersHealth}    Supplies: {Money}");
         GUI.Label(new Rect(28, 66, 300, 22), $"Wave: {CurrentWave}    Building: {SelectedTowerType}");
         if (!IsGameOver && GUI.Button(new Rect(28, 88, 105, 22), $"Rifle ({towerCost})"))
             SelectedTowerType = TowerType.Rifle;
         if (!IsGameOver && GUI.Button(new Rect(140, 88, 115, 22), $"Sniper ({sniperCost})"))
             SelectedTowerType = TowerType.Sniper;
-        GUI.Label(new Rect(28, 112, 340, 22), gridSystem != null ? gridSystem.PlacementStatus : "Loading battlefield...");
-        if (!IsGameOver && GUI.Button(new Rect(28, 136, 130, 22), waveActive ? "Wave in progress" : "Start next wave"))
+        if (!IsGameOver && GUI.Button(new Rect(262, 88, 110, 22), $"Barricade ({barricadeCost})"))
+            SelectedTowerType = TowerType.Barricade;
+        GUI.Label(new Rect(28, 112, 350, 36), gridSystem != null ? gridSystem.PlacementStatus : "Loading battlefield...");
+        if (!IsGameOver && GUI.Button(new Rect(28, 150, 130, 22), waveActive ? "Wave in progress" : "Start next wave"))
             StartNextWave();
 
         if (Time.time < hintExpiresAt)
         {
             GUI.color = new Color(1f, 0.85f, 0.2f);
-            GUI.Label(new Rect(28, 162, 360, 22), hint);
+            GUI.Label(new Rect(28, 176, 360, 22), hint);
             GUI.color = Color.white;
         }
 

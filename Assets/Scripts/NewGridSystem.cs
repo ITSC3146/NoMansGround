@@ -71,8 +71,13 @@ public class NewGridSystem : MonoBehaviour
         ghostObject.transform.position = CellToWorld(cell);
 
         bool blocked = grid.IsBlocked(cell) || cell == spawnCell || cell == goalCell;
-        PlacementStatus = blocked ? "Red: occupied, spawn, or headquarters cell." : "White: valid tower placement.";
-        SetGhostColor(blocked ? Color.red : new Color(1f, 1f, 1f, 0.5f));
+        bool isBarricade = GameManager.Instance != null && GameManager.Instance.SelectedTowerType == TowerType.Barricade;
+        PlacementStatus = blocked
+            ? "Red: occupied, spawn, or headquarters cell."
+            : isBarricade
+                ? "Orange: valid barricade. Zombies will reroute around it."
+                : "White: valid tower placement.";
+        SetGhostColor(blocked ? Color.red : isBarricade ? new Color(0.8f, 0.35f, 0.08f, 0.55f) : new Color(1f, 1f, 1f, 0.5f));
     }
 
     void PlaceObject()
@@ -85,8 +90,11 @@ public class NewGridSystem : MonoBehaviour
             return;
         }
 
-        // Try it, and undo if it seals the path
-        grid.SetCell(cell, CellType.Tower);
+        bool isBarricade = GameManager.Instance.SelectedTowerType == TowerType.Barricade;
+
+        // Any blocking placement rebuilds the shared flow field. Every enemy reads
+        // the new direction map on its next update, so it immediately reroutes.
+        grid.SetCell(cell, isBarricade ? CellType.Barricade : CellType.Tower);
         flowField.Rebuild(goalCell);
 
         if (!flowField.IsReachable(spawnCell))
@@ -98,9 +106,35 @@ public class NewGridSystem : MonoBehaviour
             return;
         }
 
-        GameObject tower = Instantiate(objectToPlace, CellToWorld(cell), Quaternion.identity);
-        Tower placedTower = tower.AddComponent<Tower>();
-        placedTower.Configure(GameManager.Instance.SelectedTowerType);
+        if (isBarricade)
+        {
+            CreateBarricadeVisual(cell);
+            GameManager.Instance.ShowHint("Barricade deployed. Enemy paths updated.");
+        }
+        else
+        {
+            GameObject tower = Instantiate(objectToPlace, CellToWorld(cell), Quaternion.identity);
+            Tower placedTower = tower.AddComponent<Tower>();
+            placedTower.Configure(GameManager.Instance.SelectedTowerType);
+        }
+    }
+
+    private void CreateBarricadeVisual(Vector2Int cell)
+    {
+        GameObject barricade = new GameObject("Barricade");
+        barricade.transform.position = CellToWorld(cell);
+
+        for (int i = -1; i <= 1; i++)
+        {
+            GameObject plank = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            plank.name = "Wooden Plank";
+            plank.transform.SetParent(barricade.transform);
+            plank.transform.localPosition = new Vector3(0f, 0.22f + (i + 1) * 0.25f, 0f);
+            plank.transform.localRotation = Quaternion.Euler(0f, 0f, i * 5f);
+            plank.transform.localScale = new Vector3(0.9f, 0.18f, 0.16f);
+            plank.GetComponent<Renderer>().material.color = new Color(0.32f, 0.16f, 0.06f);
+            Destroy(plank.GetComponent<Collider>());
+        }
     }
 
     void CreateGhostObject()

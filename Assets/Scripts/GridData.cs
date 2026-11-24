@@ -1,6 +1,6 @@
 using UnityEngine;
 
-public enum CellType { Empty, Tower, Wall, Blocked }
+public enum CellType { Empty, Tower, Barricade, Wall, Blocked }
     //Costs
 
 public class GridData
