@@ -6,6 +6,9 @@ public class EnemyAi : MonoBehaviour
     public float MaxSpeed = 5;
     public float protectiveRadius = .2f;
     public float rotationSpeed = 5f;
+    public float structureDamage = 20f;
+    public float attacksPerSecond = 1f;
+    private float nextAttack;
 
     private UnityEngine.Vector3 CurrentPosition;
 
@@ -30,10 +33,30 @@ public class EnemyAi : MonoBehaviour
             return;
         }
 
+        Vector2Int cell = gridSystem.WorldCell(transform.position);
+        if (gridSystem.IsInBounds(cell) && !gridSystem.flowField.IsReachable(cell))
+        {
+            StructureHealth blocker = gridSystem.FindBlockingStructure(cell, out Vector2Int approach);
+            if (blocker == null) return;
+            if (approach == cell)
+            {
+                if (Time.time >= nextAttack)
+                {
+                    blocker.TakeDamage(structureDamage);
+                    nextAttack = Time.time + 1f / Mathf.Max(0.01f, attacksPerSecond);
+                }
+                return;
+            }
+            Vector3 destination = gridSystem.CellToWorld(approach);
+            destination.y = transform.position.y;
+            transform.position = Vector3.MoveTowards(transform.position, destination, MaxSpeed * BarbedWire.SpeedMultiplierAt(transform.position) * Time.deltaTime);
+            return;
+        }
+
         Vector3 go = ConverPosition();
         if (go == Vector3.zero)
             return;
-        float targetspeed = MaxSpeed;
+        float targetspeed = MaxSpeed * BarbedWire.SpeedMultiplierAt(transform.position);
         Vector3 Velocity = go.normalized * targetspeed;
 
         Quaternion targetRotation = Quaternion.LookRotation(Velocity.normalized);
@@ -51,8 +74,8 @@ public class EnemyAi : MonoBehaviour
         float zpos = CurrentPosition.z;
         
         //Cast it to an int so we get the initial number (Ie: 5.77 -> 5)
-        int ixpos = Mathf.RoundToInt(xpos);
-        int izpos = Mathf.RoundToInt(zpos);
+        int ixpos = Mathf.RoundToInt(xpos / gridSystem.gridSize);
+        int izpos = Mathf.RoundToInt(zpos / gridSystem.gridSize);
 
         //Get the Vector2Int direction from the flowfield by using a new Vector2Int based on our pos
         Vector2Int cell = new Vector2Int(ixpos, izpos);

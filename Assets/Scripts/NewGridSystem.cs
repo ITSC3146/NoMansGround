@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using System.Collections.Generic;
 
 public class NewGridSystem : MonoBehaviour
 {
@@ -22,6 +23,11 @@ public class NewGridSystem : MonoBehaviour
     public FlowField flowField;
     private Vector2Int hoveredCell;
     private bool hasValidHover;
+    private int placementRotation;
+    private readonly HashSet<Vector2Int> wireCells = new HashSet<Vector2Int>();
+    private readonly Dictionary<Vector2Int, BarbedWire> wires = new Dictionary<Vector2Int, BarbedWire>();
+    private readonly Dictionary<Vector2Int, StructureHealth> structures = new Dictionary<Vector2Int, StructureHealth>();
+    private readonly Dictionary<Vector2Int, TankUnit> tankReservations = new Dictionary<Vector2Int, TankUnit>();
     public string PlacementStatus { get; private set; } = "Move over the battlefield to place a tower.";
 
     private void Start()
@@ -34,10 +40,18 @@ public class NewGridSystem : MonoBehaviour
 
     private void Update()
     {
+        if ((GameManager.Instance == null || !GameManager.Instance.IsEditingBuildingName) && Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
+            placementRotation = (placementRotation + 1) % 4;
         UpdateGhostPosition();
 
-        if (hasValidHover && Mouse.current.leftButton.wasPressedThisFrame)
-            PlaceObject();
+        Vector2 mouse = Mouse.current.position.ReadValue();
+        bool overHud = GameManager.Instance != null && GameManager.Instance.IsPointerOverBuildPanel(mouse);
+        if (hasValidHover && !overHud && Mouse.current.leftButton.wasPressedThisFrame)
+        {
+            if (GameManager.Instance != null && GameManager.Instance.SelectingTankDestination) GameManager.Instance.SetTankDestination(hoveredCell);
+            else if (GameManager.Instance != null && GameManager.Instance.RemovalMode) RemoveAtHoveredCell();
+            else PlaceObject();
+        }
     }
 
     Vector2Int WorldToCell(Vector3 p) =>
@@ -47,6 +61,39 @@ public class NewGridSystem : MonoBehaviour
         new Vector3(c.x * gridSize, 0f, c.y * gridSize);
 
     public bool IsInBounds(Vector2Int cell) => grid != null && grid.InBounds(cell);
+
+    private Vector2Int FootprintSize(TowerType type) => type == TowerType.Airfield ? new Vector2Int(1, 5) : type == TowerType.Armory ? new Vector2Int(4, 4) :
+        type == TowerType.Medic || type == TowerType.RecruitmentCenter || type == TowerType.EngineeringStation || type == TowerType.SupplyCenter ? new Vector2Int(2, 2) : Vector2Int.one;
+
+    private Vector2Int RotatedFootprint(TowerType type) {
+        Vector2Int size = FootprintSize(type);
+        return placementRotation % 2 == 0 ? size : new Vector2Int(size.y, size.x);
+    }
+
+    private int FootprintMin(int size) => -(size - 1) / 2;
+
+    private Vector3 FootprintCenter(Vector2Int anchor, Vector2Int size) =>
+        CellToWorld(anchor) + new Vector3((size.x % 2 == 0 ? 0.5f : 0f) * gridSize, 0f, (size.y % 2 == 0 ? 0.5f : 0f) * gridSize);
+
+    private bool CanPlaceFootprint(Vector2Int center, Vector2Int size)
+    {
+        int minX = FootprintMin(size.x), maxX = minX + size.x - 1;
+        int minY = FootprintMin(size.y), maxY = minY + size.y - 1;
+        for (int x = minX; x <= maxX; x++)
+            for (int y = minY; y <= maxY; y++)
+            {
+                Vector2Int cell = center + new Vector2Int(x, y);
+                if (!grid.InBounds(cell) || grid.IsBlocked(cell) || wireCells.Contains(cell) || tankReservations.ContainsKey(cell) || cell == spawnCell || cell == goalCell)
+                    return false;
+            }
+        foreach (EnemyHealth enemy in FindObjectsByType<EnemyHealth>(FindObjectsSortMode.None))
+        {
+            if (enemy.CurrentHealth <= 0f) continue;
+            Vector2Int occupied = WorldToCell(enemy.transform.position) - center;
+            if (occupied.x >= minX && occupied.x <= maxX && occupied.y >= minY && occupied.y <= maxY) return false;
+        }
+        return true;
+    }
 
     void UpdateGhostPosition()
     {
@@ -68,25 +115,77 @@ public class NewGridSystem : MonoBehaviour
 
         hoveredCell = cell;
         hasValidHover = true;
-        ghostObject.transform.position = CellToWorld(cell);
-
-        bool blocked = grid.IsBlocked(cell) || cell == spawnCell || cell == goalCell;
+        if (GameManager.Instance != null && GameManager.Instance.SelectingTankDestination)
+        {
+            ghostObject.SetActive(true);
+            ghostObject.transform.position = CellToWorld(cell);
+            ghostObject.transform.rotation = Quaternion.identity;
+            ghostObject.transform.localScale = objectToPlace.transform.localScale;
+            bool free = IsTankCellFree(cell);
+            SetGhostColor(free ? new Color(1f, 1f, 1f, 0.5f) : Color.red);
+            PlacementStatus = free ? "Tank destination: cell clear; route checked on click." : "Tank destination blocked or reserved.";
+            return;
+        }
+        if (GameManager.Instance != null && GameManager.Instance.RemovalMode)
+        {
+            ghostObject.SetActive(false);
+            PlacementStatus = "Remove mode: click a structure to remove it.";
+            return;
+        }
+        ghostObject.SetActive(true);
+        TowerType selected = GameManager.Instance != null ? GameManager.Instance.SelectedTowerType : TowerType.Rifle;
+        Vector2Int size = RotatedFootprint(selected);
+        Vector2Int localSize = FootprintSize(selected);
+        ghostObject.transform.position = FootprintCenter(cell, size);
+        ghostObject.transform.rotation = Quaternion.Euler(0f, placementRotation * 90f, 0f);
+        bool isAirfield = selected == TowerType.Airfield;
+        ghostObject.transform.localScale = localSize != Vector2Int.one ? new Vector3(localSize.x * gridSize, 1f, localSize.y * gridSize) : objectToPlace.transform.localScale;
+        bool blocked = !CanPlaceFootprint(cell, size);
         bool isBarricade = GameManager.Instance != null && GameManager.Instance.SelectedTowerType == TowerType.Barricade;
         PlacementStatus = blocked
-            ? "Red: occupied, spawn, or headquarters cell."
+            ? "Red: footprint blocked, occupied, or outside grid."
             : isBarricade
                 ? "Orange: valid barricade. Zombies will reroute around it."
-                : "White: valid tower placement.";
+                : isAirfield ? "White: valid 5 x 1 airfield. R rotates." : size.x == 2 ? "White: valid 2 x 2 station. R rotates." : "White: valid placement. R rotates.";
         SetGhostColor(blocked ? Color.red : isBarricade ? new Color(0.8f, 0.35f, 0.08f, 0.55f) : new Color(1f, 1f, 1f, 0.5f));
     }
 
     void PlaceObject()
     {
         Vector2Int cell = hoveredCell;
-        if (grid.IsBlocked(cell) || cell == spawnCell || cell == goalCell) return;
-        if (GameManager.Instance == null || !GameManager.Instance.TrySpend(GameManager.Instance.SelectedTowerCost))
+        if (GameManager.Instance == null) return;
+        TowerType selectedType = GameManager.Instance.SelectedTowerType;
+        Vector2Int footprintSize = RotatedFootprint(selectedType);
+        Vector2Int localSize = FootprintSize(selectedType);
+        Quaternion rotation = Quaternion.Euler(0f, placementRotation * 90f, 0f);
+        if (!CanPlaceFootprint(cell, footprintSize))
+        {
+            GameManager.Instance.ShowHint("Footprint is blocked or outside the grid.");
+            return;
+        }
+        if (!GameManager.Instance.HasCapacity(selectedType))
+        {
+            GameManager.Instance.ShowHint("Capacity reached. Build the appropriate capacity center.");
+            return;
+        }
+        int purchaseCost = GameManager.Instance.SelectedTowerCost;
+        if (!GameManager.Instance.TrySpend(purchaseCost))
         {
             GameManager.Instance?.ShowHint("Not enough supplies.");
+            return;
+        }
+
+        if (GameManager.Instance.SelectedTowerType == TowerType.BarbedWire)
+        {
+            wireCells.Add(cell);
+            GameObject wire = new GameObject("Barbed Wire");
+            wire.transform.position = CellToWorld(cell);
+            wire.transform.rotation = rotation;
+            BarbedWire wireComponent = wire.AddComponent<BarbedWire>();
+            wireComponent.Initialize(this, cell, purchaseCost, GameManager.Instance.WaveActive);
+            wires[cell] = wireComponent;
+            GameManager.Instance.RegisterPlaced(selectedType);
+            GameManager.Instance.ShowHint("Wire slows enemies crossing nearby.");
             return;
         }
 
@@ -94,32 +193,154 @@ public class NewGridSystem : MonoBehaviour
 
         // Any blocking placement rebuilds the shared flow field. Every enemy reads
         // the new direction map on its next update, so it immediately reroutes.
-        grid.SetCell(cell, isBarricade ? CellType.Barricade : CellType.Tower);
-        flowField.Rebuild(goalCell);
-
-        if (!flowField.IsReachable(spawnCell))
-        {
-            grid.SetCell(cell, CellType.Empty);
-            flowField.Rebuild(goalCell);
-            GameManager.Instance.Refund(GameManager.Instance.SelectedTowerCost);
-            GameManager.Instance.ShowHint("That placement would block every route.");
-            return;
-        }
-
         if (isBarricade)
         {
-            CreateBarricadeVisual(cell);
+            GameObject barricade = CreateBarricadeVisual(cell);
+            barricade.transform.rotation = rotation;
+            RegisterStructure(barricade, cell, 100f, false, selectedType, footprintSize, purchaseCost);
             GameManager.Instance.ShowHint("Barricade deployed. Enemy paths updated.");
         }
         else
         {
-            GameObject tower = Instantiate(objectToPlace, CellToWorld(cell), Quaternion.identity);
+            GameObject tower = Instantiate(objectToPlace, FootprintCenter(cell, footprintSize), rotation);
+            if (localSize != Vector2Int.one)
+                tower.transform.localScale = new Vector3(localSize.x * gridSize, 1f, localSize.y * gridSize);
+            RegisterStructure(tower, cell, 100f + purchaseCost, true, selectedType, footprintSize, purchaseCost);
             Tower placedTower = tower.AddComponent<Tower>();
             placedTower.Configure(GameManager.Instance.SelectedTowerType);
+            if (selectedType == TowerType.Airfield) GameManager.Instance.SelectAirfield(tower.GetComponent<Airfield>());
+            if (selectedType == TowerType.Armory) GameManager.Instance.SelectArmory(tower.GetComponent<Armory>());
         }
+        flowField.Rebuild(goalCell);
+        GameManager.Instance.RegisterPlaced(selectedType);
     }
 
-    private void CreateBarricadeVisual(Vector2Int cell)
+    public void ReleaseWireCell(Vector2Int cell)
+    {
+        wires.Remove(cell);
+        if (wireCells.Remove(cell) && GameManager.Instance != null)
+            GameManager.Instance.RegisterRemoved(TowerType.BarbedWire);
+    }
+
+    private void RemoveAtHoveredCell()
+    {
+        if (structures.TryGetValue(hoveredCell, out StructureHealth structure) && structure != null) structure.RemoveByPlayer();
+        else if (wires.TryGetValue(hoveredCell, out BarbedWire wire) && wire != null) wire.RemoveByPlayer();
+        else GameManager.Instance.ShowHint("No structure at that location.");
+    }
+
+    private void RegisterStructure(GameObject obj, Vector2Int cell, float hp, bool repairable, TowerType type, Vector2Int size, int purchaseCost)
+    {
+        StructureHealth structure = obj.AddComponent<StructureHealth>();
+        structure.Initialize(this, cell, hp, repairable, type, size, purchaseCost, GameManager.Instance.WaveActive);
+        int minX = FootprintMin(size.x), minY = FootprintMin(size.y);
+        for (int x = minX; x < minX + size.x; x++)
+            for (int y = minY; y < minY + size.y; y++)
+            {
+                Vector2Int occupied = cell + new Vector2Int(x, y);
+                structures[occupied] = structure;
+                grid.SetCell(occupied, type == TowerType.Barricade ? CellType.Barricade : CellType.Tower);
+            }
+    }
+
+    public void RemoveStructure(Vector2Int cell, StructureHealth structure)
+    {
+        if (!structures.TryGetValue(cell, out StructureHealth current) || current != structure) return;
+        Vector2Int size = structure.FootprintSize;
+        int minX = FootprintMin(size.x), minY = FootprintMin(size.y);
+        for (int x = minX; x < minX + size.x; x++)
+            for (int y = minY; y < minY + size.y; y++)
+            {
+                Vector2Int occupied = cell + new Vector2Int(x, y);
+                if (structures.TryGetValue(occupied, out StructureHealth existing) && existing == structure)
+                {
+                    structures.Remove(occupied);
+                    grid.SetCell(occupied, CellType.Empty);
+                }
+            }
+        if (GameManager.Instance != null) GameManager.Instance.RegisterRemoved(structure.Type);
+        flowField.Rebuild(goalCell);
+    }
+
+    public Vector2Int WorldCell(Vector3 position) => WorldToCell(position);
+
+    public bool IsTankCellFree(Vector2Int cell) => grid.InBounds(cell) && !grid.IsBlocked(cell) && !wireCells.Contains(cell) && !tankReservations.ContainsKey(cell) && cell != spawnCell && cell != goalCell;
+    public bool ReserveTankCell(Vector2Int cell, TankUnit tank) { if (tank == null || !IsTankCellFree(cell)) return false; tankReservations.Add(cell, tank); return true; }
+    public void ReleaseTankCell(Vector2Int cell, TankUnit tank) { if (tankReservations.TryGetValue(cell, out TankUnit owner) && owner == tank) tankReservations.Remove(cell); }
+
+    public List<Vector2Int> TankPath(Vector2Int start, Vector2Int goal, bool allowBlockedStart = false)
+    {
+        if (!IsTankCellFree(goal)) return null;
+        var queue = new Queue<Vector2Int>();
+        var parent = new Dictionary<Vector2Int, Vector2Int>();
+        queue.Enqueue(goal); parent[goal] = goal;
+        Vector2Int[] dirs = { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right };
+        while (queue.Count > 0)
+        {
+            Vector2Int current = queue.Dequeue();
+            if (current == start) break;
+            foreach (Vector2Int dir in dirs)
+            {
+                Vector2Int next = current + dir;
+                if (parent.ContainsKey(next) || (!IsTankCellFree(next) && !(allowBlockedStart && next == start))) continue;
+                parent[next] = current; queue.Enqueue(next);
+            }
+        }
+        if (!parent.ContainsKey(start)) return null;
+        var result = new List<Vector2Int>();
+        Vector2Int cursor = start;
+        while (cursor != goal) { cursor = parent[cursor]; result.Add(cursor); }
+        return result;
+    }
+
+    public bool DeployTank(Vector2Int cell, StructureHealth health, TankUnit tank)
+    {
+        if (!tankReservations.TryGetValue(cell, out TankUnit owner) || owner != tank || grid.IsBlocked(cell) || wireCells.Contains(cell)) return false;
+        tankReservations.Remove(cell);
+        structures[cell] = health;
+        grid.SetCell(cell, CellType.Tower);
+        flowField.Rebuild(goalCell);
+        return true;
+    }
+
+    public void UndeployTank(Vector2Int cell, StructureHealth health)
+    {
+        if (!structures.TryGetValue(cell, out StructureHealth existing) || existing != health) return;
+        structures.Remove(cell);
+        grid.SetCell(cell, CellType.Empty);
+        flowField.Rebuild(goalCell);
+    }
+
+    public StructureHealth FindBlockingStructure(Vector2Int start, out Vector2Int approach)
+    {
+        approach = start;
+        if (!grid.InBounds(start)) return null;
+        var queue = new Queue<Vector2Int>();
+        var visited = new HashSet<Vector2Int> { start };
+        var firstStep = new Dictionary<Vector2Int, Vector2Int>();
+        Vector2Int[] directions = { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right };
+        queue.Enqueue(start);
+        while (queue.Count > 0)
+        {
+            Vector2Int current = queue.Dequeue();
+            foreach (Vector2Int direction in directions)
+            {
+                Vector2Int next = current + direction;
+                if (!grid.InBounds(next)) continue;
+                if (structures.TryGetValue(next, out StructureHealth structure) && structure != null)
+                {
+                    approach = current == start ? start : firstStep[current];
+                    return structure;
+                }
+                if (grid.IsBlocked(next) || !visited.Add(next)) continue;
+                firstStep[next] = current == start ? next : firstStep[current];
+                queue.Enqueue(next);
+            }
+        }
+        return null;
+    }
+
+    private GameObject CreateBarricadeVisual(Vector2Int cell)
     {
         GameObject barricade = new GameObject("Barricade");
         barricade.transform.position = CellToWorld(cell);
@@ -135,6 +356,7 @@ public class NewGridSystem : MonoBehaviour
             plank.GetComponent<Renderer>().material.color = new Color(0.32f, 0.16f, 0.06f);
             Destroy(plank.GetComponent<Collider>());
         }
+        return barricade;
     }
 
     void CreateGhostObject()
