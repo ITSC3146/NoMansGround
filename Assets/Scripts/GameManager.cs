@@ -112,6 +112,7 @@ public class GameManager : MonoBehaviour
             IsGameOver = true;
             yield break;
         }
+        gameObject.AddComponent<BattlefieldVisual>().Initialize(gridSystem);
         CreateHeadquartersMarker();
         foreach (EnemyAi oldTestEnemy in FindObjectsByType<EnemyAi>(FindObjectsSortMode.None))
             if (oldTestEnemy.GetComponent<EnemyHealth>() == null)
@@ -233,7 +234,7 @@ public class GameManager : MonoBehaviour
         GameObject enemy = GameObject.CreatePrimitive(PrimitiveType.Capsule);
         enemy.name = "Zombie";
         enemy.transform.position = gridSystem.CellToWorld(gridSystem.spawnCell) + Vector3.up;
-        enemy.GetComponent<Renderer>().material.color = new Color(0.3f, 0.7f, 0.25f);
+        enemy.AddComponent<ZombieVisual>();
         EnemyAi ai = enemy.AddComponent<EnemyAi>();
         ai.gridSystem = gridSystem;
         ai.MaxSpeed = 2.1f + wave * 0.12f;
@@ -247,15 +248,7 @@ public class GameManager : MonoBehaviour
         hq.name = "Headquarters";
         hq.transform.position = gridSystem.CellToWorld(gridSystem.goalCell) + Vector3.up * 0.5f;
         hq.transform.localScale = new Vector3(1.4f, 1f, 1.4f);
-        hq.GetComponent<Renderer>().material.color = new Color(0.15f, 0.35f, 0.9f);
-
-        GameObject radio = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        radio.name = "HQ Radio Mast";
-        radio.transform.SetParent(hq.transform);
-        radio.transform.localPosition = new Vector3(0f, 1f, 0f);
-        radio.transform.localScale = new Vector3(0.18f, 0.7f, 0.18f);
-        radio.GetComponent<Renderer>().material.color = Color.white;
-        Destroy(radio.GetComponent<Collider>());
+        hq.AddComponent<HeadquartersVisual>();
     }
 
     private void EndGame(string message)

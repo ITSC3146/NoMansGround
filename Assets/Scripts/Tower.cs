@@ -11,6 +11,8 @@ public class Tower : MonoBehaviour
     public float shotsPerSecond = 1.5f;
     private float nextShot;
     private float spin;
+    private RifleNestVisual rifleVisual;
+    private SpecialistTowerVisual specialistVisual;
 
     public void Configure(TowerType type)
     {
@@ -127,16 +129,19 @@ public class Tower : MonoBehaviour
             return;
         if (Time.time < nextShot) return;
 
+        if (specialistVisual != null) specialistVisual.AimAt(target.transform.position);
+
         nextShot = Time.time + 1f / (towerType == TowerType.MachineGun ? Mathf.Lerp(1f, shotsPerSecond, spin) : shotsPerSecond);
         if (towerType == TowerType.Grenade)
-            GrenadeProjectile.Launch(transform.position + Vector3.up, target.transform.position, damage, 3f, 1f);
+            GrenadeProjectile.Launch(specialistVisual != null ? specialistVisual.MuzzlePosition : transform.position + Vector3.up, target.transform.position, damage, 3f, 1f);
         else if (towerType == TowerType.Mortar)
-            GrenadeProjectile.Launch(transform.position + Vector3.up, target.transform.position, damage, 4f, 2f);
+            GrenadeProjectile.Launch(specialistVisual != null ? specialistVisual.MuzzlePosition : transform.position + Vector3.up, target.transform.position, damage, 4f, 2f);
         else if (towerType == TowerType.Flamethrower)
             FireFlame(target);
         else
         {
             Vector3 targetPosition = target.transform.position + Vector3.up * 0.65f;
+            if (rifleVisual != null) rifleVisual.AimAt(targetPosition);
             target.TakeDamage(damage);
             StartCoroutine(ShowTracer(targetPosition));
         }
@@ -149,6 +154,7 @@ public class Tower : MonoBehaviour
         if (direction.sqrMagnitude < 0.001f) direction = transform.forward;
         direction.Normalize();
         transform.rotation = Quaternion.LookRotation(direction);
+        if (specialistVisual != null) specialistVisual.AimAt(target.transform.position);
 
         foreach (EnemyHealth enemy in FindObjectsByType<EnemyHealth>(FindObjectsSortMode.None))
         {
@@ -166,7 +172,7 @@ public class Tower : MonoBehaviour
         GameObject flame = new GameObject("Flame Burst");
         LineRenderer line = flame.AddComponent<LineRenderer>();
         line.positionCount = 2;
-        line.SetPosition(0, transform.position + Vector3.up * 0.6f);
+        line.SetPosition(0, specialistVisual != null ? specialistVisual.MuzzlePosition : transform.position + Vector3.up * 0.6f);
         line.SetPosition(1, transform.position + Vector3.up * 0.6f + direction * range);
         line.startWidth = 0.15f;
         line.endWidth = 1.5f;
@@ -203,10 +209,31 @@ public class Tower : MonoBehaviour
 
     private void BuildVisual()
     {
-        Renderer baseRenderer = GetComponent<Renderer>();
-        if (towerType == TowerType.Airfield || towerType == TowerType.Armory)
+        if (towerType == TowerType.Rifle)
         {
-            if (baseRenderer != null) baseRenderer.material.color = new Color(0.28f, 0.32f, 0.24f);
+            rifleVisual = gameObject.AddComponent<RifleNestVisual>();
+            return;
+        }
+        if (towerType == TowerType.Sniper || towerType == TowerType.MachineGun || towerType == TowerType.Flamethrower || towerType == TowerType.Grenade || towerType == TowerType.Mortar)
+        {
+            specialistVisual = gameObject.AddComponent<SpecialistTowerVisual>();
+            specialistVisual.Build(towerType);
+            return;
+        }
+        Renderer baseRenderer = GetComponent<Renderer>();
+        if (towerType == TowerType.Searchlight || towerType == TowerType.Medic || towerType == TowerType.RecruitmentCenter || towerType == TowerType.EngineeringStation || towerType == TowerType.SupplyCenter)
+        {
+            gameObject.AddComponent<SupportBuildingVisual>().Build(towerType);
+            return;
+        }
+        if (towerType == TowerType.Airfield)
+        {
+            gameObject.AddComponent<AirfieldVisual>().BuildRunway();
+            return;
+        }
+        if (towerType == TowerType.Armory)
+        {
+            gameObject.AddComponent<ArmoryTankVisual>().BuildArmory();
             return;
         }
         if (towerType == TowerType.RecruitmentCenter || towerType == TowerType.EngineeringStation || towerType == TowerType.SupplyCenter)
@@ -240,7 +267,7 @@ public class Tower : MonoBehaviour
         GameObject tracer = new GameObject("Shot Tracer");
         LineRenderer line = tracer.AddComponent<LineRenderer>();
         line.positionCount = 2;
-        line.SetPosition(0, transform.position + Vector3.up * 0.65f);
+        line.SetPosition(0, rifleVisual != null ? rifleVisual.MuzzlePosition : specialistVisual != null ? specialistVisual.MuzzlePosition : transform.position + Vector3.up * 0.65f);
         line.SetPosition(1, target);
         line.startWidth = 0.045f;
         line.endWidth = 0.018f;

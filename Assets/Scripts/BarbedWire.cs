@@ -98,15 +98,6 @@ public class BarbedWire : MonoBehaviour
 
     private void Start()
     {
-        for (int i = -1; i <= 1; i++)
-        {
-            GameObject strand = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            strand.name = "Wire Strand";
-            strand.transform.SetParent(transform, false);
-            strand.transform.localPosition = new Vector3(0f, 0.15f, i * 0.25f);
-            strand.transform.localScale = new Vector3(0.9f, 0.08f, 0.08f);
-            strand.GetComponent<Renderer>().material.color = new Color(0.35f, 0.38f, 0.4f);
-            Destroy(strand.GetComponent<Collider>());
-        }
+        gameObject.AddComponent<FieldDefenseVisual>().BuildWire();
     }
 }

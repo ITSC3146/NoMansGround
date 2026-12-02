@@ -170,18 +170,10 @@ public class Airfield : MonoBehaviour
 
     private GameObject CreatePlane()
     {
-        GameObject plane = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        GameObject plane = new GameObject();
         plane.name = "Airfield Plane";
-        plane.transform.localScale = new Vector3(0.35f, 0.2f, 1.2f);
         activePlanes.Add(plane);
-        plane.GetComponent<Renderer>().material.color = new Color(0.3f, 0.38f, 0.25f);
-        Destroy(plane.GetComponent<Collider>());
-        GameObject wings = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        wings.name = "Wings";
-        wings.transform.SetParent(plane.transform, false);
-        wings.transform.localScale = new Vector3(5f, 0.6f, 0.35f);
-        wings.GetComponent<Renderer>().material.color = new Color(0.3f, 0.38f, 0.25f);
-        Destroy(wings.GetComponent<Collider>());
+        plane.AddComponent<AirfieldVisual>().BuildAircraft();
         return plane;
     }
 

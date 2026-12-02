@@ -11,6 +11,7 @@ public class TankUnit : MonoBehaviour
     private Armory armory;
     private NewGridSystem grid;
     private GameObject model;
+    private ArmoryTankVisual tankVisual;
     private StructureHealth deployedHealth;
     private Vector2Int deployedCell, reservedCell;
     private bool reserved, deployed, returning;
@@ -153,6 +154,7 @@ public class TankUnit : MonoBehaviour
         }
         if (nearest == null) return;
         Vector3 impact = nearest.transform.position;
+        if (tankVisual != null) tankVisual.AimTurret(impact);
         nearest.TakeDamage(armory.Tungsten ? 150f : 100f);
         foreach (EnemyHealth enemy in FindObjectsByType<EnemyHealth>(FindObjectsSortMode.None))
         {
@@ -203,10 +205,9 @@ public class TankUnit : MonoBehaviour
 
     private void CreateModel()
     {
-        model = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        model.name = "Tank"; model.transform.localScale = new Vector3(0.8f, 0.7f, 0.9f);
-        model.GetComponent<Renderer>().material.color = new Color(0.25f, 0.35f, 0.2f);
-        Destroy(model.GetComponent<Collider>());
+        model = new GameObject("Tank");
+        tankVisual = model.AddComponent<ArmoryTankVisual>();
+        tankVisual.BuildTank();
     }
 
     private void OnDestroy()

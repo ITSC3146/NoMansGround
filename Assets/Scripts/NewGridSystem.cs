@@ -19,6 +19,14 @@ public class NewGridSystem : MonoBehaviour
     public int maxVisualCost = 10;      // Cost value that maps to the strongest heat color
 
     private GameObject ghostObject;
+    private GameObject previewModel;
+    private LineRenderer facingArrow;
+    private Material arrowMaterial;
+    private Renderer[] previewRenderers;
+    private Color[] previewColors;
+    private MaterialPropertyBlock previewProperties;
+    private TowerType? previewType;
+    private bool previewIsTank;
     private GridData grid;
     public FlowField flowField;
     private Vector2Int hoveredCell;
@@ -102,6 +110,8 @@ public class NewGridSystem : MonoBehaviour
         hasValidHover = false;
         if (!Physics.Raycast(ray, out RaycastHit hit, 1000f, groundMask))
         {
+            ghostObject.SetActive(false);
+            facingArrow.gameObject.SetActive(false);
             PlacementStatus = "Move over the battlefield to place a tower.";
             return;
         }
@@ -109,6 +119,8 @@ public class NewGridSystem : MonoBehaviour
         Vector2Int cell = WorldToCell(hit.point);
         if (!grid.InBounds(cell))
         {
+            ghostObject.SetActive(false);
+            facingArrow.gameObject.SetActive(false);
             PlacementStatus = "Outside the battlefield grid.";
             return;
         }
@@ -117,10 +129,12 @@ public class NewGridSystem : MonoBehaviour
         hasValidHover = true;
         if (GameManager.Instance != null && GameManager.Instance.SelectingTankDestination)
         {
+            EnsurePreview(TowerType.Tank, true);
             ghostObject.SetActive(true);
             ghostObject.transform.position = CellToWorld(cell);
             ghostObject.transform.rotation = Quaternion.identity;
-            ghostObject.transform.localScale = objectToPlace.transform.localScale;
+            ghostObject.transform.localScale = Vector3.one;
+            facingArrow.gameObject.SetActive(false);
             bool free = IsTankCellFree(cell);
             SetGhostColor(free ? new Color(1f, 1f, 1f, 0.5f) : Color.red);
             PlacementStatus = free ? "Tank destination: cell clear; route checked on click." : "Tank destination blocked or reserved.";
@@ -129,17 +143,19 @@ public class NewGridSystem : MonoBehaviour
         if (GameManager.Instance != null && GameManager.Instance.RemovalMode)
         {
             ghostObject.SetActive(false);
+            facingArrow.gameObject.SetActive(false);
             PlacementStatus = "Remove mode: click a structure to remove it.";
             return;
         }
         ghostObject.SetActive(true);
         TowerType selected = GameManager.Instance != null ? GameManager.Instance.SelectedTowerType : TowerType.Rifle;
+        EnsurePreview(selected, false);
         Vector2Int size = RotatedFootprint(selected);
         Vector2Int localSize = FootprintSize(selected);
         ghostObject.transform.position = FootprintCenter(cell, size);
         ghostObject.transform.rotation = Quaternion.Euler(0f, placementRotation * 90f, 0f);
         bool isAirfield = selected == TowerType.Airfield;
-        ghostObject.transform.localScale = localSize != Vector2Int.one ? new Vector3(localSize.x * gridSize, 1f, localSize.y * gridSize) : objectToPlace.transform.localScale;
+        ghostObject.transform.localScale = localSize != Vector2Int.one ? new Vector3(localSize.x * gridSize, 1f, localSize.y * gridSize) : Vector3.one;
         bool blocked = !CanPlaceFootprint(cell, size);
         bool isBarricade = GameManager.Instance != null && GameManager.Instance.SelectedTowerType == TowerType.Barricade;
         PlacementStatus = blocked
@@ -148,6 +164,7 @@ public class NewGridSystem : MonoBehaviour
                 ? "Orange: valid barricade. Zombies will reroute around it."
                 : isAirfield ? "White: valid 5 x 1 airfield. R rotates." : size.x == 2 ? "White: valid 2 x 2 station. R rotates." : "White: valid placement. R rotates.";
         SetGhostColor(blocked ? Color.red : isBarricade ? new Color(0.8f, 0.35f, 0.08f, 0.55f) : new Color(1f, 1f, 1f, 0.5f));
+        ShowFacingArrow(ghostObject.transform.position, ghostObject.transform.forward, localSize.y * gridSize, blocked);
     }
 
     void PlaceObject()
@@ -345,56 +362,88 @@ public class NewGridSystem : MonoBehaviour
         GameObject barricade = new GameObject("Barricade");
         barricade.transform.position = CellToWorld(cell);
 
-        for (int i = -1; i <= 1; i++)
-        {
-            GameObject plank = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            plank.name = "Wooden Plank";
-            plank.transform.SetParent(barricade.transform);
-            plank.transform.localPosition = new Vector3(0f, 0.22f + (i + 1) * 0.25f, 0f);
-            plank.transform.localRotation = Quaternion.Euler(0f, 0f, i * 5f);
-            plank.transform.localScale = new Vector3(0.9f, 0.18f, 0.16f);
-            plank.GetComponent<Renderer>().material.color = new Color(0.32f, 0.16f, 0.06f);
-            Destroy(plank.GetComponent<Collider>());
-        }
+        barricade.AddComponent<FieldDefenseVisual>().BuildBarricade();
         return barricade;
     }
 
     void CreateGhostObject()
     {
-        if (ghostObject == null)
-        {
-            ghostObject = Instantiate(objectToPlace);
-            ghostObject.GetComponent<Collider>().enabled = false; // Disable collider for the ghost object
-        }
-
-        Renderer[] renderers = ghostObject.GetComponentsInChildren<Renderer>();
-        foreach (Renderer renderer in renderers)
-        {
-            Material material = renderer.material;
-            Color color = material.color;
-            color.a = 0.5f; // Set alpha to 50% for transparency
-            material.color = color;
-
-            material.SetFloat("_Mode", 2); // Set rendering mode to transparent
-            material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            material.SetInt("_ZWrite", 0);
-            material.DisableKeyword("_ALPHATEST_ON");
-            material.EnableKeyword("_ALPHABLEND_ON");
-            material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-            material.renderQueue = 3000;
-        }
+        ghostObject = new GameObject("Structure placement preview");
+        previewProperties = new MaterialPropertyBlock();
+        GameObject arrow = new GameObject("Placement facing arrow");
+        facingArrow = arrow.AddComponent<LineRenderer>();
+        facingArrow.useWorldSpace = true;
+        facingArrow.positionCount = 5;
+        facingArrow.startWidth = 0.08f;
+        facingArrow.endWidth = 0.08f;
+        arrowMaterial = new Material(Shader.Find("Sprites/Default"));
+        facingArrow.sharedMaterial = arrowMaterial;
+        arrow.SetActive(false);
     }
 
     void SetGhostColor(Color color)
     {
-        Renderer[] renderers = ghostObject.GetComponentsInChildren<Renderer>();
-
-        foreach(Renderer renderer in renderers)
+        if (previewRenderers == null) return;
+        bool invalid = color.r > 0.9f && color.g < 0.1f;
+        for (int i = 0; i < previewRenderers.Length; i++)
         {
-            Material mat = renderer.material;
-            mat.color = color;
+            if (previewRenderers[i] == null) continue;
+            Color tint = invalid ? Color.Lerp(previewColors[i], Color.red, 0.8f) : previewColors[i];
+            previewRenderers[i].GetPropertyBlock(previewProperties);
+            previewProperties.SetColor("_BaseColor", tint);
+            previewProperties.SetColor("_Color", tint);
+            previewRenderers[i].SetPropertyBlock(previewProperties);
         }
+    }
+
+    private void EnsurePreview(TowerType type, bool isTank)
+    {
+        if (previewModel != null && previewType == type && previewIsTank == isTank) return;
+        if (previewModel != null) { previewModel.SetActive(false); Destroy(previewModel); }
+        previewType = type;
+        previewIsTank = isTank;
+        previewModel = new GameObject("Preview model");
+        previewModel.transform.SetParent(ghostObject.transform, false);
+        if (isTank)
+        {
+            previewModel.transform.localPosition = Vector3.up * 0.5f;
+            previewModel.AddComponent<ArmoryTankVisual>().BuildTank();
+        }
+        else if (type == TowerType.Rifle) previewModel.AddComponent<RifleNestVisual>();
+        else if (type == TowerType.Barricade) previewModel.AddComponent<FieldDefenseVisual>().BuildBarricade();
+        else if (type == TowerType.BarbedWire) previewModel.AddComponent<FieldDefenseVisual>().BuildWire();
+        else if (type == TowerType.Airfield) previewModel.AddComponent<AirfieldVisual>().BuildRunway();
+        else if (type == TowerType.Armory) previewModel.AddComponent<ArmoryTankVisual>().BuildArmory();
+        else if (type == TowerType.Searchlight || type == TowerType.Medic || type == TowerType.RecruitmentCenter || type == TowerType.EngineeringStation || type == TowerType.SupplyCenter)
+            previewModel.AddComponent<SupportBuildingVisual>().Build(type);
+        else previewModel.AddComponent<SpecialistTowerVisual>().Build(type);
+
+        previewRenderers = previewModel.GetComponentsInChildren<Renderer>();
+        previewColors = new Color[previewRenderers.Length];
+        for (int i = 0; i < previewRenderers.Length; i++)
+        {
+            Material material = previewRenderers[i].sharedMaterial;
+            previewColors[i] = material != null && material.HasProperty("_Color") ? material.color : Color.white;
+            previewRenderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+    }
+
+    private void ShowFacingArrow(Vector3 position, Vector3 forward, float length, bool blocked)
+    {
+        facingArrow.gameObject.SetActive(true);
+        Vector3 center = position + Vector3.up * 1.25f;
+        Vector3 tip = center + forward * Mathf.Max(0.65f, length * 0.5f);
+        Vector3 side = Vector3.Cross(Vector3.up, forward).normalized * 0.25f;
+        Vector3 back = tip - forward * 0.3f;
+        facingArrow.SetPositions(new[] { center, tip, back + side, tip, back - side });
+        facingArrow.startColor = facingArrow.endColor = blocked ? Color.red : Color.cyan;
+    }
+
+    private void OnDestroy()
+    {
+        if (ghostObject != null) Destroy(ghostObject);
+        if (facingArrow != null) Destroy(facingArrow.gameObject);
+        if (arrowMaterial != null) Destroy(arrowMaterial);
     }
 
     //Visualization for demonstrations purposes (Completely Generated)
