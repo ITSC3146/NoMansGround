@@ -2,6 +2,7 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.InputSystem;
+using Unity.VisualScripting.Antlr3.Runtime.Misc;
 
 public class GameManager : MonoBehaviour
 {
@@ -205,9 +206,10 @@ public class GameManager : MonoBehaviour
     {
         waveActive = true;
         int count = 5 + wave * 2;
+        int selection = Random.Range(1, 101);
         for (int i = 0; i < count && !IsGameOver; i++)
         {
-            SpawnEnemy(wave);
+            SpawnEnemy(wave, selection);
             yield return new WaitForSeconds(Mathf.Max(0.35f, 0.9f - wave * 0.04f));
         }
         while (!IsGameOver && FindObjectsByType<EnemyHealth>(FindObjectsSortMode.None).Length > 0)
@@ -229,17 +231,40 @@ public class GameManager : MonoBehaviour
             EndGame("You held the line!");
     }
 
-    private void SpawnEnemy(int wave)
+    private void SpawnEnemy(int wave, int selection)
     {
+        float speed_stat = 1f;
+        float health_stat = 1.5f;
+        float damage_stat = 1f;
+
+        if (selection < 20) // 20% chance of speedy enemy
+        {
+            speed_stat = 2.0f;
+            health_stat = 0.75f;
+
+        }
+        else if (selection < 50) // 30% chance of tanky enemy
+        {
+            speed_stat = 0.4f;
+            health_stat = 2.5f;
+        }
+        else if (selection < 60) // 10% chance high damage
+        {
+            damage_stat = 2.5f;
+        }
+        // 40% chance for normal enemy
+
         GameObject enemy = GameObject.CreatePrimitive(PrimitiveType.Capsule);
         enemy.name = "Zombie";
         enemy.transform.position = gridSystem.CellToWorld(gridSystem.spawnCell) + Vector3.up;
         enemy.AddComponent<ZombieVisual>();
         EnemyAi ai = enemy.AddComponent<EnemyAi>();
         ai.gridSystem = gridSystem;
-        ai.MaxSpeed = 2.1f + wave * 0.12f;
+        ai.MaxSpeed = (2.1f + wave * 0.12f) * speed_stat;
+        ai.structureDamage *= damage_stat;
         EnemyHealth health = enemy.AddComponent<EnemyHealth>();
-        health.Configure(18f + wave * 5f, 10 + wave * 2);
+        health.Configure(18f + wave * 4f * health_stat, 10 + wave * 2);
+
     }
 
     private void CreateHeadquartersMarker()
