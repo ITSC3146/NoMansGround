@@ -46,7 +46,7 @@ public static class GenerateVisualPrefabs
             GenerateAll();
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("Visual prefabs created in " + Output + ". These are editable visual snapshots; existing gameplay continues to use its runtime builders.");
+            Debug.Log("Visual prefabs created in " + Output + ". These are editable visual snapshots used by the runtime prefab library.");
         }
         catch (Exception exception) { Debug.LogException(exception); }
         finally { EditorApplication.isPlaying = false; }
@@ -87,6 +87,8 @@ public static class GenerateVisualPrefabs
         try
         {
             build(root);
+            if (root.transform.childCount == 0)
+                throw new InvalidOperationException("Cannot generate " + name + ": its source visual prefab is missing. Restore the prefab instead.");
             var copies = new Dictionary<Material, Material>();
             foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
             {

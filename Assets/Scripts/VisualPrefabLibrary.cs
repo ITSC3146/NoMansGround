@@ -20,7 +20,7 @@ public class VisualPrefabLibrary : ScriptableObject
     public static GameObject InstantiateVisual(string key, Transform parent)
     {
         VisualPrefabLibrary library = Instance;
-        if (library == null) { Debug.LogWarning("Visual prefab library missing; using prototype geometry."); return null; }
+        if (library == null) { Debug.LogWarning("Visual prefab library missing; visual cannot be created."); return null; }
         GameObject prefab = key switch
         {
             "Rifle" => library.rifle, "Sniper" => library.sniper, "Grenade" => library.grenade,
@@ -31,8 +31,13 @@ public class VisualPrefabLibrary : ScriptableObject
             "Aircraft" => library.aircraft, "Armory" => library.armory, "Tank" => library.tank,
             "Headquarters" => library.headquarters, "Zombie" => library.zombie, _ => null
         };
-        if (prefab == null) { Debug.LogWarning($"Visual prefab missing for {key}; using prototype geometry."); return null; }
+        if (prefab == null) { Debug.LogWarning($"Visual prefab missing for {key}; visual cannot be created."); return null; }
+#if UNITY_EDITOR
+        // Keep the source-prefab connection visible in the Editor hierarchy during play.
+        GameObject instance = (GameObject)UnityEditor.PrefabUtility.InstantiatePrefab(prefab, parent);
+#else
         GameObject instance = Instantiate(prefab, parent, false);
+#endif
         instance.name = key + " Visual";
         // Large prefab snapshots include their display scale. Gameplay roots already provide it.
         instance.transform.localPosition = Vector3.zero;
