@@ -13,6 +13,14 @@ public class RifleNestVisual : MonoBehaviour
         Renderer original = GetComponent<Renderer>();
         if (original != null) original.enabled = false;
 
+        GameObject prefabVisual = VisualPrefabLibrary.InstantiateVisual("Rifle", transform);
+        if (prefabVisual != null)
+        {
+            riflePivot = prefabVisual.transform.Find("Rifle and soldier");
+            if (riflePivot == null) Debug.LogWarning("Rifle prefab is missing its Rifle and soldier pivot.", this);
+            return;
+        }
+
         Material sand = MakeMaterial(new Color(0.53f, 0.47f, 0.32f));
         Material sandLight = MakeMaterial(new Color(0.64f, 0.57f, 0.39f));
         Material wood = MakeMaterial(new Color(0.29f, 0.19f, 0.11f));
@@ -47,6 +55,7 @@ public class RifleNestVisual : MonoBehaviour
 
     public void AimAt(Vector3 worldPosition)
     {
+        if (riflePivot == null) return;
         Vector3 direction = worldPosition - riflePivot.position;
         direction.y = 0f;
         if (direction.sqrMagnitude > 0.001f)

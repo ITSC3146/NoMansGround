@@ -9,6 +9,7 @@ public class SupportBuildingVisual : MonoBehaviour
     {
         Renderer original = GetComponent<Renderer>();
         if (original != null) original.enabled = false;
+        if (VisualPrefabLibrary.InstantiateVisual(type.ToString(), transform) != null) return;
         Material wood = MaterialFor(new Color(0.3f, 0.2f, 0.12f));
         Material canvas = MaterialFor(new Color(0.46f, 0.47f, 0.32f));
         Material metal = MaterialFor(new Color(0.18f, 0.2f, 0.18f));

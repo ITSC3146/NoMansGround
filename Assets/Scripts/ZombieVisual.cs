@@ -12,6 +12,18 @@ public class ZombieVisual : MonoBehaviour
     {
         Renderer original = GetComponent<Renderer>();
         if (original != null) original.enabled = false;
+        GameObject prefabVisual = VisualPrefabLibrary.InstantiateVisual("Zombie", transform);
+        if (prefabVisual != null)
+        {
+            leftLeg = prefabVisual.transform.Find("Left leg");
+            rightLeg = prefabVisual.transform.Find("Right leg");
+            leftArm = prefabVisual.transform.Find("Left arm");
+            rightArm = prefabVisual.transform.Find("Right arm");
+            lastPosition = transform.position;
+            if (leftLeg == null || rightLeg == null || leftArm == null || rightArm == null)
+                Debug.LogWarning("Zombie prefab is missing one or more limb pivots.", this);
+            return;
+        }
         EnsureMaterials();
 
         Piece("Tattered coat", transform, new Vector3(0f, 0.02f, 0f), new Vector3(0.48f, 0.62f, 0.27f), uniform);
@@ -35,6 +47,7 @@ public class ZombieVisual : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (leftLeg == null || rightLeg == null || leftArm == null || rightArm == null) return;
         float moved = Vector3.Distance(transform.position, lastPosition);
         lastPosition = transform.position;
         if (moved > 0.0001f) step += moved * 8f;

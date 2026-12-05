@@ -11,6 +11,7 @@ public class AirfieldVisual : MonoBehaviour
     {
         Renderer original = GetComponent<Renderer>();
         if (original != null) original.enabled = false;
+        if (VisualPrefabLibrary.InstantiateVisual("Airfield", transform) != null) return;
         Material earth = MakeMaterial(new Color(0.32f, 0.28f, 0.20f));
         Material wood = MakeMaterial(new Color(0.40f, 0.29f, 0.17f));
         Material canvas = MakeMaterial(new Color(0.46f, 0.47f, 0.32f));
@@ -30,6 +31,13 @@ public class AirfieldVisual : MonoBehaviour
 
     public void BuildAircraft()
     {
+        GameObject prefabVisual = VisualPrefabLibrary.InstantiateVisual("Aircraft", transform);
+        if (prefabVisual != null)
+        {
+            propeller = prefabVisual.transform.Find("Propeller pivot");
+            if (propeller == null) Debug.LogWarning("Aircraft prefab is missing its Propeller pivot.", this);
+            return;
+        }
         Material fabric = MakeMaterial(new Color(0.48f, 0.47f, 0.32f));
         Material dark = MakeMaterial(new Color(0.22f, 0.25f, 0.19f));
         Material wood = MakeMaterial(new Color(0.36f, 0.23f, 0.13f));

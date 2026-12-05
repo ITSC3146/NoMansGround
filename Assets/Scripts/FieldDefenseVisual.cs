@@ -8,6 +8,7 @@ public class FieldDefenseVisual : MonoBehaviour
 
     public void BuildBarricade()
     {
+        if (VisualPrefabLibrary.InstantiateVisual("Barricade", transform) != null) return;
         Material wood = MaterialFor(new Color(0.28f, 0.17f, 0.09f));
         Material lightWood = MaterialFor(new Color(0.42f, 0.29f, 0.16f));
         Material metal = MaterialFor(new Color(0.18f, 0.19f, 0.17f));
@@ -26,6 +27,7 @@ public class FieldDefenseVisual : MonoBehaviour
 
     public void BuildWire()
     {
+        if (VisualPrefabLibrary.InstantiateVisual("BarbedWire", transform) != null) return;
         Material wood = MaterialFor(new Color(0.30f, 0.20f, 0.12f));
         Material metal = MaterialFor(new Color(0.26f, 0.28f, 0.26f));
         for (int side = -1; side <= 1; side += 2)

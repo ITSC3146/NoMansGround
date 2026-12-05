@@ -13,6 +13,22 @@ public class SpecialistTowerVisual : MonoBehaviour
     {
         Renderer original = GetComponent<Renderer>();
         if (original != null) original.enabled = false;
+        GameObject prefabVisual = VisualPrefabLibrary.InstantiateVisual(type.ToString(), transform);
+        if (prefabVisual != null)
+        {
+            weaponPivot = prefabVisual.transform.Find("Weapon mount");
+            muzzleOffset = type switch
+            {
+                TowerType.Sniper => new Vector3(0.1f, 0.16f, 0.55f),
+                TowerType.MachineGun => new Vector3(0f, 0.15f, 0.55f),
+                TowerType.Flamethrower => new Vector3(0.1f, 0.14f, 0.42f),
+                TowerType.Grenade => new Vector3(0f, 0.27f, 0.39f),
+                TowerType.Mortar => new Vector3(0f, 0.32f, 0.28f),
+                _ => Vector3.zero
+            };
+            if (weaponPivot == null) Debug.LogWarning($"{type} prefab is missing its Weapon mount pivot.", this);
+            return;
+        }
         Material sand = NewMaterial(new Color(0.53f, 0.47f, 0.32f));
         Material wood = NewMaterial(new Color(0.29f, 0.19f, 0.11f));
         Material metal = NewMaterial(new Color(0.14f, 0.16f, 0.14f));

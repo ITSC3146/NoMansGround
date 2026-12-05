@@ -9,6 +9,7 @@ public class HeadquartersVisual : MonoBehaviour
     {
         Renderer original = GetComponent<Renderer>();
         if (original != null) original.enabled = false;
+        if (VisualPrefabLibrary.InstantiateVisual("Headquarters", transform) != null) return;
         Material sand = MakeMaterial(new Color(0.55f, 0.49f, 0.34f));
         Material wood = MakeMaterial(new Color(0.29f, 0.20f, 0.13f));
         Material canvas = MakeMaterial(new Color(0.38f, 0.43f, 0.31f));

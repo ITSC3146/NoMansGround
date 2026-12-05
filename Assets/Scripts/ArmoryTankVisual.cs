@@ -11,6 +11,7 @@ public class ArmoryTankVisual : MonoBehaviour
     {
         Renderer original = GetComponent<Renderer>();
         if (original != null) original.enabled = false;
+        if (VisualPrefabLibrary.InstantiateVisual("Armory", transform) != null) return;
         Material wood = MakeMaterial(new Color(0.30f, 0.21f, 0.13f));
         Material canvas = MakeMaterial(new Color(0.42f, 0.43f, 0.31f));
         Material steel = MakeMaterial(new Color(0.20f, 0.23f, 0.20f));
@@ -31,6 +32,13 @@ public class ArmoryTankVisual : MonoBehaviour
 
     public void BuildTank()
     {
+        GameObject prefabVisual = VisualPrefabLibrary.InstantiateVisual("Tank", transform);
+        if (prefabVisual != null)
+        {
+            turret = prefabVisual.transform.Find("Turret pivot");
+            if (turret == null) Debug.LogWarning("Tank prefab is missing its Turret pivot.", this);
+            return;
+        }
         Material armor = MakeMaterial(new Color(0.30f, 0.36f, 0.23f));
         Material darkArmor = MakeMaterial(new Color(0.21f, 0.27f, 0.18f));
         Material tracks = MakeMaterial(new Color(0.14f, 0.15f, 0.13f));
